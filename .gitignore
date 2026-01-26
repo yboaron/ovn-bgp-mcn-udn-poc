@@ -1,0 +1,28 @@
+# User configuration
+config.env
+
+# Generated cluster information
+cluster-info.env
+kubeconfig-west
+kubeconfig-east
+
+# Cluster creation logs
+*.log
+
+# Temporary files
+/tmp/
+*.tmp
+
+# Claude Code workspace
+.claude/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db

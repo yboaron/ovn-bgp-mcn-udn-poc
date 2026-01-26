@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-blue
+  namespace: blue
+  labels:
+    app: test-blue
+spec:
+  # No nodeSelector - can run on ANY node (gateway or non-gateway)
+  # Non-gateway routing is configured by scripts/3a-configure-non-gateway-routes.sh
+  containers:
+  - name: test
+    image: nicolaka/netshoot:latest
+    command: ["sleep", "infinity"]
+    securityContext:
+      capabilities:
+        add: ["NET_ADMIN"]
