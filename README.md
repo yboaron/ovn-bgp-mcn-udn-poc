@@ -4,7 +4,9 @@ A proof of concept demonstrating BGP EVPN L3VNI control plane for multi-cluster 
 
 ## What This Demonstrates
 
-**frr-k8s doesn't support EVPN L3VNI configuration.** This PoC shows a workaround that enables:
+**IMPORTANT:** EVPN L3VNI is currently **NOT supported** via the FRRConfiguration Custom Resource (CR) in frr-k8s. This PoC implements a working workaround using manual FRR configuration via vtysh.
+
+This workaround enables:
 
 - Cross-cluster route learning via BGP EVPN Type-5 routes (not traditional BGP IPv4)
 - Inter-cluster datapath via single gateway node per cluster
@@ -13,6 +15,8 @@ A proof of concept demonstrating BGP EVPN L3VNI control plane for multi-cluster 
 - Non-gateway routing (pods can run on any node, traffic routed via gateway)
 
 Routes are exchanged via EVPN Type-5, enabling multi-tenant isolation with VXLAN encapsulation. All inter-cluster traffic flows through designated gateway nodes.
+
+**Note:** The L3VNI configuration is applied manually and will be lost if FRR pods restart. For production use, L3VNI support should be added to the FRRConfiguration CRD.
 
 ## Architecture
 
@@ -98,9 +102,13 @@ source cluster-info.env
 
 ## How It Works
 
-**Control Plane:** Since frr-k8s doesn't support L3VNI via CRD, the PoC uses a workaround (`scripts/2b-configure-evpn-l3vni.sh`):
-- Disables frr-k8s reloader
-- Configures via vtysh: VRF-to-VNI mapping, BGP L2VPN EVPN, per-VRF BGP with RD/RT, and bridge interfaces (L3-SVI) for RMAC generation
+**Control Plane:** EVPN L3VNI configuration is **NOT available via FRRConfiguration CR**. The PoC uses a manual workaround (`scripts/2b-configure-evpn-l3vni.sh`):
+- Disables frr-k8s reloader to prevent configuration overwrites
+- Manually configures L3VNI via vtysh commands:
+  - VRF-to-VNI mapping (e.g., `vrf blue vni 10000`)
+  - BGP L2VPN EVPN address family with `advertise-all-vni`
+  - Per-VRF BGP instances with Route Distinguisher (RD) and Route Target (RT)
+  - Bridge interfaces (L3-SVI) for RMAC generation (required by FRR for EVPN Type-5)
 - Triggers BGP soft reset for route exchange
 
 **Data Plane:** Packets are routed through OVN → VRF → Bridge (L3-SVI) → VXLAN tunnel → remote cluster. Non-gateway nodes route remote traffic to the gateway node first.
