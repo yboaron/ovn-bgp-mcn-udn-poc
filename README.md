@@ -113,6 +113,25 @@ source cluster-info.env
 
 **Data Plane:** Packets are routed through OVN → VRF → Bridge (L3-SVI) → VXLAN tunnel → remote cluster. Non-gateway nodes route remote traffic to the gateway node first.
 
+### Datapath Comparison with EVPN KEP
+
+This PoC uses **Multiple VXLAN Devices (MVD)** approach, while the [OVN-Kubernetes EVPN KEP](https://github.com/ovn-kubernetes/ovn-kubernetes/blob/master/docs/okeps/okep-5088-evpn.md) specifies a **Single VXLAN Device (SVD)** approach:
+
+**Current PoC (MVD):**
+- Separate VXLAN device per VNI (e.g., `vxlan-blue-l3` for VNI 10000)
+- Multiple bridges for L3-SVI (e.g., `br-blue-l3`, `br-red-l3`)
+- Simpler configuration, easier to understand and debug
+- Less scalable (N UDNs = 2N VXLAN devices)
+
+**KEP Design (SVD):**
+- Single VXLAN device (`vxlan0`) with `vnifilter` for all UDNs
+- Single bridge (`br0`) with VLAN filtering enabled
+- VLAN sub-interfaces as L3-SVI (e.g., `br0.11` for blue UDN)
+- VLAN-to-VNI mapping via bridge commands (e.g., VLAN 11 → VNI 10000)
+- Better scalability, but limited to 4096 VNIs per node (VLAN limit)
+
+Both approaches achieve the same EVPN L3VNI functionality. The PoC uses MVD for simplicity and ease of demonstration, while the KEP design prioritizes production scalability with fewer kernel resources.
+
 ---
 
 ## Cleanup
