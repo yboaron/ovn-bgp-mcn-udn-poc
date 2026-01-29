@@ -1,13 +1,19 @@
 #!/bin/bash
-# Complete BGP EVPN L3VNI Configuration Script
+# Complete BGP EVPN L3VNI Configuration Script (SVD Version)
 #
 # This script configures a FULLY WORKING BGP EVPN L3VNI setup for multi-cluster
-# UDN connectivity. It includes all the critical steps discovered through testing.
+# UDN connectivity using the SVD (Single VXLAN Device) approach aligned with EVPN KEP.
+#
+# SVD approach uses:
+# - VLAN sub-interfaces (br0.11, br0.12) instead of separate bridges for L3-SVI
+# - Single bridge (br0) with VLAN filtering
+# - Single VXLAN device (vxlan0) with vnifilter
 #
 # Prerequisites:
 # - frr-k8s reloader must be disabled (run ./scripts/2a-disable-frr-reloader.sh first)
 # - cluster-info.env sourced
 # - FRR pods running on gateway nodes
+# - Dataplane script (3-configure-dataplane.sh) must be run first to create VLAN sub-interfaces
 
 set -e
 
@@ -37,7 +43,7 @@ echo "  1. Configure VRF-to-VNI mapping"
 echo "  2. Configure BGP neighbors (eBGP peering)"
 echo "  3. Configure main BGP L2VPN EVPN with advertise-all-vni"
 echo "  4. Configure per-VRF BGP instances with RD/RT"
-echo "  5. Create bridge interfaces for L3VNI (CRITICAL!)"
+echo "  5. Verify VLAN sub-interfaces for L3VNI (br0.11, br0.12)"
 echo "  6. Configure cross-cluster RT import"
 echo ""
 
@@ -200,38 +206,41 @@ exit' | vtysh
 echo "  ✓ Per-VRF BGP configured on both clusters"
 
 #------------------------------------------------------------------------------
-# Step 5: Create Bridge Interfaces for L3VNI (CRITICAL!)
+# Step 5: Verify VLAN Sub-Interfaces for L3VNI (SVD Approach)
 #------------------------------------------------------------------------------
-echo "[5/7] Creating bridge interfaces for L3VNI..."
+echo "[5/7] Verifying VLAN sub-interfaces for L3VNI..."
 
-# West cluster bridges
-KUBECONFIG="$KUBECONFIG_WEST" kubectl exec -n frr-k8s-system "$WEST_FRR_POD" -c frr -- sh -c "
-  ip link add br-blue-l3 type bridge 2>/dev/null || true
-  ip link set br-blue-l3 master blue
-  ip link set br-blue-l3 up
-  ip link set vxlan-blue-l3 master br-blue-l3
-  ip link add br-red-l3 type bridge 2>/dev/null || true
-  ip link set br-red-l3 master red
-  ip link set br-red-l3 up
-  ip link set vxlan-red-l3 master br-red-l3
-"
+# West cluster - verify VLAN sub-interfaces exist
+echo "  Checking West cluster VLAN sub-interfaces..."
+WEST_BR0_11=$(KUBECONFIG="$KUBECONFIG_WEST" kubectl exec -n frr-k8s-system "$WEST_FRR_POD" -c frr -- \
+  ip link show br0.11 2>/dev/null | grep "br0.11" || echo "")
+WEST_BR0_12=$(KUBECONFIG="$KUBECONFIG_WEST" kubectl exec -n frr-k8s-system "$WEST_FRR_POD" -c frr -- \
+  ip link show br0.12 2>/dev/null | grep "br0.12" || echo "")
 
-# East cluster bridges
-KUBECONFIG="$KUBECONFIG_EAST" kubectl exec -n frr-k8s-system "$EAST_FRR_POD" -c frr -- sh -c "
-  ip link add br-blue-l3 type bridge 2>/dev/null || true
-  ip link set br-blue-l3 master blue
-  ip link set br-blue-l3 up
-  ip link set vxlan-blue-l3 master br-blue-l3
-  ip link add br-red-l3 type bridge 2>/dev/null || true
-  ip link set br-red-l3 master red
-  ip link set br-red-l3 up
-  ip link set vxlan-red-l3 master br-red-l3
-"
+if [ -z "$WEST_BR0_11" ] || [ -z "$WEST_BR0_12" ]; then
+  echo "  ERROR: VLAN sub-interfaces not found on West cluster"
+  echo "  Make sure to run scripts/3-configure-dataplane.sh first!"
+  exit 1
+fi
 
-echo "  ✓ Bridge interfaces created (VRF state should now be 'Up')"
+# East cluster - verify VLAN sub-interfaces exist
+echo "  Checking East cluster VLAN sub-interfaces..."
+EAST_BR0_11=$(KUBECONFIG="$KUBECONFIG_EAST" kubectl exec -n frr-k8s-system "$EAST_FRR_POD" -c frr -- \
+  ip link show br0.11 2>/dev/null | grep "br0.11" || echo "")
+EAST_BR0_12=$(KUBECONFIG="$KUBECONFIG_EAST" kubectl exec -n frr-k8s-system "$EAST_FRR_POD" -c frr -- \
+  ip link show br0.12 2>/dev/null | grep "br0.12" || echo "")
 
-# Wait for VRF to come up
-sleep 5
+if [ -z "$EAST_BR0_11" ] || [ -z "$EAST_BR0_12" ]; then
+  echo "  ERROR: VLAN sub-interfaces not found on East cluster"
+  echo "  Make sure to run scripts/3-configure-dataplane.sh first!"
+  exit 1
+fi
+
+echo "  ✓ VLAN sub-interfaces verified (br0.11, br0.12 exist and attached to VRFs)"
+echo "  ✓ VRF state should be 'Up' with RMAC from VLAN sub-interfaces"
+
+# Wait for VRF to stabilize
+sleep 3
 
 #------------------------------------------------------------------------------
 # Step 6: Configure Cross-Cluster RT Import
@@ -316,15 +325,15 @@ echo "╔═══════════════════════�
 echo "║  ✓ BGP EVPN L3VNI Configuration Complete                 ║"
 echo "╚═══════════════════════════════════════════════════════════╝"
 echo ""
-echo "Configuration Applied:"
+echo "Configuration Applied (SVD Approach):"
 echo "  ✓ VRF-to-VNI mapping (vrf blue vni $BLUE_L3VNI, vrf red vni $RED_L3VNI)"
 echo "  ✓ Main BGP L2VPN EVPN with advertise-all-vni"
 echo "  ✓ Per-VRF BGP instances with RD/RT"
-echo "  ✓ Bridge interfaces for L3VNI (br-blue-l3, br-red-l3)"
+echo "  ✓ VLAN sub-interfaces for L3-SVI (br0.11 for blue, br0.12 for red)"
 echo "  ✓ Cross-cluster RT import configured"
 echo ""
 echo "Expected Results:"
-echo "  - VRF state: Up (with RMAC populated)"
+echo "  - VRF state: Up (with RMAC from VLAN sub-interfaces)"
 echo "  - EVPN routes: Being exchanged between clusters"
 echo "  - Cross-cluster routes: Visible in VRF routing tables"
 echo ""

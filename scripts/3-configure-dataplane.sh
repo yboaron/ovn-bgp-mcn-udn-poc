@@ -1,12 +1,20 @@
 #!/bin/bash
 # Configure data plane (VXLAN + OVN routing) on both clusters
 #
+# This script uses the SVD (Single VXLAN Device) approach aligned with EVPN KEP:
+# - Single VXLAN device (vxlan0) with vnifilter for all VNIs
+# - Single bridge (br0) with VLAN filtering enabled
+# - VLAN sub-interfaces for L3-SVI (br0.11 for blue L3VNI, br0.12 for red L3VNI)
+# - VLAN-to-VNI mappings via bridge commands
+#
 # This script:
-# 1. Cleans up old VXLAN interfaces and IP rules (CRITICAL for idempotency)
-# 2. Configures VXLAN tunnels on gateway nodes
-# 3. Configures Linux routing (tables, VRF routes, IP rules)
-# 4. Configures OVN logical router policies with VARIABLE EXPANSION (escaped quotes)
-# 5. Configures SNAT exemptions with FRESH Address_Set UUIDs (destroy + create)
+# 1. Cleans up old MVD and SVD configurations (CRITICAL for idempotency)
+# 2. Creates single VXLAN device with vnifilter and single bridge with VLAN filtering
+# 3. Configures VLAN-to-VNI mappings for both L2VNI and L3VNI
+# 4. Creates VLAN sub-interfaces and attaches them to VRFs
+# 5. Configures Linux routing (tables, VRF routes, IP rules)
+# 6. Configures OVN logical router policies with VARIABLE EXPANSION (escaped quotes)
+# 7. Configures SNAT exemptions with FRESH Address_Set UUIDs (destroy + create)
 #
 # Key working elements (tested and verified):
 # - Cleanup before configuration ensures clean state
@@ -67,45 +75,98 @@ configure_gateway_vxlan() {
   # Cleanup old configuration and configure VXLAN for blue and red networks in ovnkube-controller container
   KUBECONFIG="$kubeconfig" kubectl exec -n ovn-kubernetes "$ovn_pod" -c ovnkube-controller -- bash -c "
 set -e
-# CLEANUP: Remove old VXLAN and IP rules
+# CLEANUP: Remove old MVD configuration
 ip link delete vxlan-blue 2>/dev/null || true
 ip link delete vxlan-red 2>/dev/null || true
 ip link delete vxlan-blue-l3 2>/dev/null || true
 ip link delete vxlan-red-l3 2>/dev/null || true
+ip link delete br-blue-l3 2>/dev/null || true
+ip link delete br-red-l3 2>/dev/null || true
+# CLEANUP: Remove old SVD configuration
+ip link delete br0.11 2>/dev/null || true
+ip link delete br0.12 2>/dev/null || true
+ip link delete br0.21 2>/dev/null || true
+ip link delete br0.22 2>/dev/null || true
+ip link delete br0 2>/dev/null || true
+ip link delete vxlan0 2>/dev/null || true
+# CLEANUP: Remove IP rules
 ip rule del from $local_blue_cidr to $remote_blue_cidr lookup 100 2>/dev/null || true
 ip rule del from $remote_blue_cidr to $local_blue_cidr lookup 150 2>/dev/null || true
 ip rule del from $local_red_cidr to $remote_red_cidr lookup 100 2>/dev/null || true
 ip rule del from $remote_red_cidr to $local_red_cidr lookup 150 2>/dev/null || true
 echo '✓ Cleanup complete'
 
-# Blue network (VNI 100)
-ip link add vxlan-blue type vxlan id 100 dstport 4789 dev breth0 nolearning
-ip link set vxlan-blue master blue
-ip link set vxlan-blue up
-ip addr add $tunnel_ip_local dev vxlan-blue || echo 'IP already assigned'
-echo 2 > /proc/sys/net/ipv4/conf/vxlan-blue/rp_filter 2>/dev/null || true
+# Create single VXLAN device with vnifilter (SVD approach)
+ip link add vxlan0 type vxlan dstport 4789 local $local_gw_ip dev breth0 nolearning external vnifilter
+ip link set vxlan0 up
+echo '✓ VXLAN device created (vxlan0 with vnifilter)'
+
+# Create single bridge with VLAN filtering enabled
+ip link add br0 type bridge vlan_filtering 1 vlan_default_pvid 0
+ip link set vxlan0 master br0
+ip link set br0 up
+echo '✓ Bridge created (br0 with VLAN filtering)'
+
+# Blue L2VNI (VNI 100) - VLAN 21
+bridge vlan add dev br0 vid 21 self
+bridge vlan add dev vxlan0 vid 21
+bridge vni add dev vxlan0 vni 100
+bridge vlan add dev vxlan0 vid 21 tunnel_info id 100
+bridge fdb append 00:00:00:00:00:00 dev vxlan0 dst $remote_gw_ip vni 100 self
+
+# Blue L3VNI (VNI 10000) - VLAN 11
+bridge vlan add dev br0 vid 11 self
+bridge vlan add dev vxlan0 vid 11
+bridge vni add dev vxlan0 vni 10000
+bridge vlan add dev vxlan0 vid 11 tunnel_info id 10000
+bridge fdb append 00:00:00:00:00:00 dev vxlan0 dst $remote_gw_ip vni 10000 self
+
+# Red L2VNI (VNI 200) - VLAN 22
+bridge vlan add dev br0 vid 22 self
+bridge vlan add dev vxlan0 vid 22
+bridge vni add dev vxlan0 vni 200
+bridge vlan add dev vxlan0 vid 22 tunnel_info id 200
+bridge fdb append 00:00:00:00:00:00 dev vxlan0 dst $remote_gw_ip vni 200 self
+
+# Red L3VNI (VNI 20000) - VLAN 12
+bridge vlan add dev br0 vid 12 self
+bridge vlan add dev vxlan0 vid 12
+bridge vni add dev vxlan0 vni 20000
+bridge vlan add dev vxlan0 vid 12 tunnel_info id 20000
+bridge fdb append 00:00:00:00:00:00 dev vxlan0 dst $remote_gw_ip vni 20000 self
+echo '✓ VLAN-to-VNI mappings configured'
+
+# Create VLAN sub-interfaces for L3-SVI and attach to VRFs
+# Blue L3 (VLAN 11 for L3VNI 10000)
+ip link add link br0 name br0.11 type vlan id 11
+ip link set br0.11 master blue
+ip link set br0.11 up
+echo 2 > /proc/sys/net/ipv4/conf/br0.11/rp_filter 2>/dev/null || true
+
+# Red L3 (VLAN 12 for L3VNI 20000)
+ip link add link br0 name br0.12 type vlan id 12
+ip link set br0.12 master red
+ip link set br0.12 up
+echo 2 > /proc/sys/net/ipv4/conf/br0.12/rp_filter 2>/dev/null || true
+
+# Blue L2 (VLAN 21 for L2VNI 100) - attached to blue VRF
+ip link add link br0 name br0.21 type vlan id 21
+ip link set br0.21 master blue
+ip link set br0.21 up
+ip addr add $tunnel_ip_local dev br0.21 || echo 'IP already assigned'
+echo 2 > /proc/sys/net/ipv4/conf/br0.21/rp_filter 2>/dev/null || true
+
+# Red L2 (VLAN 22 for L2VNI 200) - attached to red VRF
+ip link add link br0 name br0.22 type vlan id 22
+ip link set br0.22 master red
+ip link set br0.22 up
+ip addr add $tunnel_ip_local dev br0.22 || echo 'IP already assigned'
+echo 2 > /proc/sys/net/ipv4/conf/br0.22/rp_filter 2>/dev/null || true
+
+# Configure VRF rp_filter
 echo 2 > /proc/sys/net/ipv4/conf/blue/rp_filter 2>/dev/null || true
-bridge fdb append 00:00:00:00:00:00 dev vxlan-blue dst $remote_gw_ip
-
-# Red network (VNI 200)
-ip link add vxlan-red type vxlan id 200 dstport 4789 dev breth0 nolearning
-ip link set vxlan-red master red
-ip link set vxlan-red up
-ip addr add $tunnel_ip_local dev vxlan-red || echo 'IP already assigned'
-echo 2 > /proc/sys/net/ipv4/conf/vxlan-red/rp_filter 2>/dev/null || true
 echo 2 > /proc/sys/net/ipv4/conf/red/rp_filter 2>/dev/null || true
-bridge fdb append 00:00:00:00:00:00 dev vxlan-red dst $remote_gw_ip
-
-# Blue L3VNI (VNI 10000) - for EVPN Type-5 routes
-ip link add vxlan-blue-l3 type vxlan id 10000 dstport 4789 dev breth0 nolearning
-ip link set vxlan-blue-l3 master blue
-ip link set vxlan-blue-l3 up
-
-# Red L3VNI (VNI 20000) - for EVPN Type-5 routes
-ip link add vxlan-red-l3 type vxlan id 20000 dstport 4789 dev breth0 nolearning
-ip link set vxlan-red-l3 master red
-ip link set vxlan-red-l3 up
-echo '✓ VXLAN interfaces created (L2 and L3)'
+echo '✓ VLAN sub-interfaces created and attached to VRFs (SVD with VLAN filtering)'
 "
 
   echo "  ✓ VXLAN configured on $cluster_name"
@@ -136,15 +197,15 @@ BLUE_MP_IP=$(ip addr show ovn-k8s-mp1 2>/dev/null | grep "inet " | awk "{print \
 RED_MP_IP=$(ip addr show ovn-k8s-mp2 2>/dev/null | grep "inet " | awk "{print \$2}" | cut -d"/" -f1)
 BLUE_GW_IP=$(echo "$BLUE_MP_IP" | sed "s/\.[0-9]*$/\.1/")
 RED_GW_IP=$(echo "$RED_MP_IP" | sed "s/\.[0-9]*$/\.1/")
-# Add routes in table 100 (outbound to remote cluster)
-ip route add '"$remote_blue_cidr"' via '"$tunnel_ip_remote"' dev vxlan-blue table 100 2>/dev/null || true
-ip route add '"$remote_red_cidr"' via '"$tunnel_ip_remote"' dev vxlan-red table 100 2>/dev/null || true
+# Add routes in table 100 (outbound to remote cluster via VLAN sub-interfaces)
+ip route add '"$remote_blue_cidr"' via '"$tunnel_ip_remote"' dev br0.21 table 100 2>/dev/null || true
+ip route add '"$remote_red_cidr"' via '"$tunnel_ip_remote"' dev br0.22 table 100 2>/dev/null || true
 # Add routes in table 150 (return path from remote cluster to local OVN)
 ip route add '"$local_blue_cidr"' via $BLUE_GW_IP dev ovn-k8s-mp1 table 150 2>/dev/null || true
 ip route add '"$local_red_cidr"' via $RED_GW_IP dev ovn-k8s-mp2 table 150 2>/dev/null || true
-# Add routes in VRF routing tables
-ip route add '"$remote_blue_cidr"' via '"$tunnel_ip_remote"' dev vxlan-blue vrf blue 2>/dev/null || true
-ip route add '"$remote_red_cidr"' via '"$tunnel_ip_remote"' dev vxlan-red vrf red 2>/dev/null || true
+# Add routes in VRF routing tables (using VLAN sub-interfaces)
+ip route add '"$remote_blue_cidr"' via '"$tunnel_ip_remote"' dev br0.21 vrf blue 2>/dev/null || true
+ip route add '"$remote_red_cidr"' via '"$tunnel_ip_remote"' dev br0.22 vrf red 2>/dev/null || true
 ip route add '"$local_blue_cidr"' via $BLUE_GW_IP dev ovn-k8s-mp1 vrf blue 2>/dev/null || true
 ip route add '"$local_red_cidr"' via $RED_GW_IP dev ovn-k8s-mp2 vrf red 2>/dev/null || true
 # Add IP rules for policy-based routing (cross-cluster traffic)
