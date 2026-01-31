@@ -109,22 +109,22 @@ echo '✓ Bridge created (br0 with VLAN filtering)'
 
 # Blue L2VNI (VNI 100) - VLAN 21
 bridge vlan add dev br0 vid 21 self
-bridge vlan add dev vxlan0 vid 21 tunnel_info id 100
+bridge vlan add dev vxlan0 vid 21 tunnel_info id 100 self
 bridge fdb append 00:00:00:00:00:00 dev vxlan0 dst $remote_gw_ip vni 100 self
 
 # Blue L3VNI (VNI 10000) - VLAN 11
 bridge vlan add dev br0 vid 11 self
-bridge vlan add dev vxlan0 vid 11 tunnel_info id 10000
+bridge vlan add dev vxlan0 vid 11 tunnel_info id 10000 self
 bridge fdb append 00:00:00:00:00:00 dev vxlan0 dst $remote_gw_ip vni 10000 self
 
 # Red L2VNI (VNI 200) - VLAN 22
 bridge vlan add dev br0 vid 22 self
-bridge vlan add dev vxlan0 vid 22 tunnel_info id 200
+bridge vlan add dev vxlan0 vid 22 tunnel_info id 200 self
 bridge fdb append 00:00:00:00:00:00 dev vxlan0 dst $remote_gw_ip vni 200 self
 
 # Red L3VNI (VNI 20000) - VLAN 12
 bridge vlan add dev br0 vid 12 self
-bridge vlan add dev vxlan0 vid 12 tunnel_info id 20000
+bridge vlan add dev vxlan0 vid 12 tunnel_info id 20000 self
 bridge fdb append 00:00:00:00:00:00 dev vxlan0 dst $remote_gw_ip vni 20000 self
 echo '✓ VLAN-to-VNI mappings configured'
 
