@@ -96,35 +96,50 @@ ip rule del from $local_red_cidr to $remote_red_cidr lookup 100 2>/dev/null || t
 ip rule del from $remote_red_cidr to $local_red_cidr lookup 150 2>/dev/null || true
 echo '✓ Cleanup complete'
 
-# Create single VXLAN device with vnifilter (SVD approach)
+# Create single VXLAN device with external mode and vnifilter (SVD approach per EVPN KEP)
 ip link add vxlan0 type vxlan dstport 4789 local $local_gw_ip dev breth0 nolearning external vnifilter
+ip link set vxlan0 addrgenmode none
 ip link set vxlan0 up
-echo '✓ VXLAN device created (vxlan0 with vnifilter)'
+echo '✓ VXLAN device created (vxlan0 with external vnifilter)'
 
 # Create single bridge with VLAN filtering enabled
 ip link add br0 type bridge vlan_filtering 1 vlan_default_pvid 0
+ip link set br0 addrgenmode none
 ip link set vxlan0 master br0
 ip link set br0 up
 echo '✓ Bridge created (br0 with VLAN filtering)'
 
+# Enable VLAN tunnel mapping on vxlan0 (required for tunnel_info)
+bridge link set dev vxlan0 vlan_tunnel on
+bridge link set dev vxlan0 learning off
+echo '✓ VLAN tunnel enabled on vxlan0'
+
 # Blue L2VNI (VNI 100) - VLAN 21
 bridge vlan add dev br0 vid 21 self
-bridge vlan add dev vxlan0 vid 21 tunnel_info id 100 self
+bridge vlan add dev vxlan0 vid 21
+bridge vni add dev vxlan0 vni 100
+bridge vlan add dev vxlan0 vid 21 tunnel_info id 100
 bridge fdb append 00:00:00:00:00:00 dev vxlan0 dst $remote_gw_ip vni 100 self
 
 # Blue L3VNI (VNI 10000) - VLAN 11
 bridge vlan add dev br0 vid 11 self
-bridge vlan add dev vxlan0 vid 11 tunnel_info id 10000 self
+bridge vlan add dev vxlan0 vid 11
+bridge vni add dev vxlan0 vni 10000
+bridge vlan add dev vxlan0 vid 11 tunnel_info id 10000
 bridge fdb append 00:00:00:00:00:00 dev vxlan0 dst $remote_gw_ip vni 10000 self
 
 # Red L2VNI (VNI 200) - VLAN 22
 bridge vlan add dev br0 vid 22 self
-bridge vlan add dev vxlan0 vid 22 tunnel_info id 200 self
+bridge vlan add dev vxlan0 vid 22
+bridge vni add dev vxlan0 vni 200
+bridge vlan add dev vxlan0 vid 22 tunnel_info id 200
 bridge fdb append 00:00:00:00:00:00 dev vxlan0 dst $remote_gw_ip vni 200 self
 
 # Red L3VNI (VNI 20000) - VLAN 12
 bridge vlan add dev br0 vid 12 self
-bridge vlan add dev vxlan0 vid 12 tunnel_info id 20000 self
+bridge vlan add dev vxlan0 vid 12
+bridge vni add dev vxlan0 vni 20000
+bridge vlan add dev vxlan0 vid 12 tunnel_info id 20000
 bridge fdb append 00:00:00:00:00:00 dev vxlan0 dst $remote_gw_ip vni 20000 self
 echo '✓ VLAN-to-VNI mappings configured'
 
