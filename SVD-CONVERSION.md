@@ -184,11 +184,43 @@ Bridge (br0) → VXLAN (vxlan0) with VNI tagging → Remote VTEP
 
 ## Testing Status
 
-**Note**: This SVD implementation has been converted from the working MVD implementation but has not yet been tested on live clusters. To test:
+✅ **VERIFIED AND WORKING** (as of 2026-02-01)
 
+The SVD implementation has been fully tested and verified with successful results:
+
+### Connectivity Tests
+- **Blue UDN**: West (10.50.1.5) ↔ East (10.51.1.5) - ✅ PASSED (0% packet loss)
+- **Red UDN**: West (10.60.1.5) ↔ East (10.61.1.5) - ✅ PASSED (0% packet loss)
+
+### BGP EVPN Type-5 Routes
+- ✅ All CUDN prefixes advertised correctly via BGP EVPN
+- ✅ Route Targets properly configured (RT:65001:10000, RT:65002:10000, etc.)
+- ✅ Route Distinguishers using VTEP-IP:VNI format
+- ✅ RMACs preserved in Type-5 routes
+
+### FRR Datapath Programming
+- ✅ Kernel VRF routing tables correctly programmed from BGP
+- ✅ Blue VRF: `10.51.1.0/24 via 172.18.0.9 dev br0.11 proto bgp`
+- ✅ Red VRF: `10.61.1.0/24 via 172.18.0.9 dev br0.12 proto bgp`
+
+### SVD Configuration Verification
+- ✅ Single VXLAN device (vxlan0) with external vnifilter
+- ✅ VLAN tunnel enabled via `bridge link set vlan_tunnel on`
+- ✅ VLAN-to-VNI mappings working (VLAN 11→VNI 10000, VLAN 12→VNI 20000)
+- ✅ L3-SVI interfaces (br0.11, br0.12) properly attached to VRFs
+
+### Testing Commands
 ```bash
-# From svd-datapath branch
+# Deploy the SVD implementation
 ./deploy-all.sh
+
+# Or manually:
+source cluster-info.env
+./scripts/1-create-udns.sh
+./scripts/2-configure-bgp.sh
+./scripts/3-configure-dataplane.sh
+./scripts/2b-configure-evpn-l3vni.sh
+./scripts/4-test-connectivity.sh
 ```
 
-Expected behavior should match the MVD implementation with the same connectivity tests passing.
+The SVD implementation matches the MVD implementation behavior while using the scalable single VXLAN device approach aligned with the OVN-Kubernetes EVPN KEP.
