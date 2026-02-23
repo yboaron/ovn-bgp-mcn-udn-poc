@@ -41,6 +41,19 @@ After successful deployment:
 - **ServiceExport**: West exports services to broker
 - **ServiceImport**: East imports services from broker
 - **Cross-cluster services**: Access West services from East via ClusterIP
+- **Per-cluster ClusterSetIP**: Each cluster allocates its own ClusterSetIP from local service CIDR
+
+### How ClusterSetIP Works
+
+**Per-cluster allocation model** (simpler, no centralized IP management):
+1. East imports a service from West
+2. East creates a "mirror service" (Service without selector)
+3. Kubernetes auto-assigns ClusterIP from East's service CIDR (e.g., 10.96.221.201)
+4. This ClusterIP becomes East's ClusterSetIP (stored in ServiceImport.Spec.IPs)
+5. OVN load balancer: VIP=ClusterSetIP, Backend=remote pod IP (from EndpointSlice)
+6. Traffic: `East Pod → 10.96.221.201 → OVN LB DNAT → 10.50.2.4 (West pod) → BGP/EVPN → West`
+
+See [README-MCS.md](README-MCS.md) for architecture details and [MCS_DATAPATH.md](MCS_DATAPATH.md) for complete packet flow.
 
 ## Quick Tests
 
