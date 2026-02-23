@@ -152,7 +152,7 @@ type ServiceExportSpec struct {
 type ServiceExportStatus struct {
     ClusterID    string        // Source cluster identifier
     NetworkName  string        // CUDN network name
-    ClusterSetIP string        // Allocated ClusterSet-scoped VIP
+    ClusterSetIP string        // (Optional) Per-cluster allocated IP - not used in current implementation
     Endpoints    []EndpointInfo // Network-specific pod IPs
     Conditions   []metav1.Condition
 }
@@ -456,11 +456,11 @@ COPY ovn-k8s-cni-overlay /usr/libexec/cni/ovn-k8s-cni-overlay
 - [ ] Verify routing works across cluster boundaries
 - [ ] Test failover when remote endpoints change
 
-### 4. ClusterSetIP Allocation
+### 4. ClusterSetIP Allocation ✅
 
-- [ ] Implement IP allocator for ClusterSet-scoped IPs
-- [ ] Ensure same service gets same ClusterSetIP across all clusters
-- [ ] Handle IP conflicts and coordination
+- [x] Implement per-cluster ClusterSetIP allocation (each cluster uses its own service CIDR)
+- [x] Per MCS API KEP-1645: "IPs may be used clusterset-wide or assigned on a per-cluster basis"
+- [x] No centralized IP allocator needed - Kubernetes auto-assigns from local service CIDR
 
 ### 5. Multi-Cluster DNS
 
@@ -773,11 +773,11 @@ I0218 08:55:56.805786 importer.go:56] Successfully imported service blue/test-se
    - Verify traffic reaches pod in West cluster (10.50.1.5)
    - Check OVN load balancer configuration
 
-3. **ClusterSetIP Allocation**
-   - Implement IP allocation in broker
-   - Ensure consistency across all clusters
-   - Update ServiceExport status with ClusterSetIP
-   - Use ClusterSetIP in derived Services
+3. **ClusterSetIP Allocation** ✅
+   - Per-cluster allocation model (no broker involvement)
+   - Each cluster allocates its own ClusterSetIP from local service CIDR
+   - ServiceImport.Spec.IPs contains the local cluster's ClusterSetIP
+   - No cross-cluster IP coordination needed
 
 4. **Production Readiness**
    - Add comprehensive error handling
