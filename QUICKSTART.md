@@ -14,6 +14,7 @@ This script will:
 3. ✅ Configure MCS broker on West cluster
 4. ✅ Setup MCS member clusters
 5. ✅ Deploy test service and verify E2E connectivity
+6. ✅ Run enhanced connectivity test with datapath visualization
 
 **Duration:** ~10-15 minutes (depending on your machine)
 

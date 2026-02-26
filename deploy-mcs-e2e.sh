@@ -49,6 +49,7 @@ echo "  1. Base infrastructure (Kind clusters + BGP/EVPN)"
 echo "  2. MCS broker on West cluster"
 echo "  3. MCS member clusters (West + East)"
 echo "  4. Test service and E2E verification"
+echo "  5. Enhanced connectivity test with datapath visualization"
 echo ""
 echo "Using OVN-Kubernetes from: $OVNK_REPO_PATH"
 echo ""
@@ -99,10 +100,20 @@ echo ""
 #------------------------------------------------------------------------------
 echo ""
 echo "╔═══════════════════════════════════════════════════════════╗"
-echo "║  [4/4] Running MCS End-to-End Test                      ║"
+echo "║  [4/5] Running MCS End-to-End Test                      ║"
 echo "╚═══════════════════════════════════════════════════════════╝"
 echo ""
 ./scripts/test-mcs-blue-e2e.sh
+
+#------------------------------------------------------------------------------
+# Step 5: Enhanced Connectivity Test with Datapath Visualization
+#------------------------------------------------------------------------------
+echo ""
+echo "╔═══════════════════════════════════════════════════════════╗"
+echo "║  [5/5] Running Enhanced Connectivity Test                ║"
+echo "╚═══════════════════════════════════════════════════════════╝"
+echo ""
+./scripts/test-mcs-connectivity.sh
 
 #------------------------------------------------------------------------------
 # Deployment Complete
@@ -124,6 +135,7 @@ echo "  ✓ Base infrastructure deployed (Kind clusters + BGP/EVPN)"
 echo "  ✓ MCS broker configured on West cluster"
 echo "  ✓ MCS member clusters configured"
 echo "  ✓ End-to-end connectivity verified"
+echo "  ✓ Enhanced connectivity test with datapath visualization completed"
 echo ""
 echo "Environment Details:"
 echo "  West Cluster: $WEST_CLUSTER_NAME"
