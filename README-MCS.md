@@ -4,9 +4,22 @@ Complete implementation of Multi-Cluster Services with CUDN support for OVN-Kube
 
 ## 🚀 Quick Start
 
-Deploy everything with one command:
+**Deploy everything AND run all tests with one command:**
 ```bash
 ./deploy-mcs-e2e.sh
+```
+
+This single command deploys:
+- Base infrastructure (Kind clusters + BGP/EVPN)
+- MCS broker and member clusters
+- Test service
+- Runs E2E tests with connectivity verification
+
+**Duration:** ~15-20 minutes
+
+**Cleanup with one command:**
+```bash
+./cleanup-all.sh
 ```
 
 See [QUICKSTART.md](QUICKSTART.md) for details.

@@ -2,13 +2,12 @@
 
 ## One-Command Deployment
 
-Deploy the complete MCS PoC environment (infrastructure + MCS + tests) with a single command:
-
+**Deploy everything AND run all tests:**
 ```bash
 ./deploy-mcs-e2e.sh
 ```
 
-This script will:
+This single command will:
 1. ✅ Create Kind clusters (West + East) with custom OVN-Kubernetes
 2. ✅ Setup BGP/EVPN L3VNI for inter-cluster routing
 3. ✅ Configure MCS broker on West cluster
@@ -16,7 +15,14 @@ This script will:
 5. ✅ Deploy test service and verify E2E connectivity
 6. ✅ Run enhanced connectivity test with datapath visualization
 
-**Duration:** ~10-15 minutes (depending on your machine)
+**Duration:** ~15-20 minutes (depending on your machine)
+
+**Cleanup everything:**
+```bash
+./cleanup-all.sh
+```
+
+This removes all Kind clusters, kubeconfigs, and generated files.
 
 ## Prerequisites
 
