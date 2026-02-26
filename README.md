@@ -1,12 +1,59 @@
-# Multi-Cluster User Defined Network (UDN) with BGP EVPN L3VNI on Kind Clusters
+# Multi-Cluster User Defined Network (UDN) with BGP EVPN L3VNI + Multi-Cluster Services (MCS)
 
-A proof of concept demonstrating BGP EVPN L3VNI control plane for multi-cluster User Defined Network (UDN) connectivity using OVN-Kubernetes and FRR.
+A comprehensive proof of concept demonstrating:
+1. **BGP EVPN L3VNI** - Inter-cluster routing for User Defined Networks (UDN)
+2. **Multi-Cluster Services (MCS)** - Cross-cluster service discovery and connectivity using standard Kubernetes MCS API
 
-## What This Demonstrates
+## 🚀 Quick Start - MCS (Recommended)
+
+**Deploy everything + run all tests with ONE command:**
+```bash
+./deploy-mcs-e2e.sh
+```
+
+**Cleanup everything with ONE command:**
+```bash
+./cleanup-all.sh
+```
+
+**Duration:** ~15-20 minutes for full deployment and testing
+
+📚 See [USAGE.md](USAGE.md) for simple two-command guide or [README-MCS.md](README-MCS.md) for complete MCS documentation.
+
+---
+
+## What This Repository Includes
+
+### 1. Multi-Cluster Services (MCS) Implementation ✅ **NEW**
+
+Complete implementation of Kubernetes Multi-Cluster Services (KEP-1645) with CUDN support:
+
+- ✅ **ServiceExport/ServiceImport** - Standard `multicluster.x-k8s.io` API
+- ✅ **Per-cluster ClusterSetIP allocation** - Each cluster allocates from its own service CIDR
+- ✅ **Cross-cluster connectivity** - Pods can access services in remote clusters via ClusterIP or DNS
+- ✅ **BGP/EVPN datapath** - Direct pod-to-pod routing (no proxying)
+- ✅ **Broker architecture** - Central service registry for multi-cluster coordination
+- ✅ **OVN load balancers** - Automatic LB creation for imported services
+
+**Quick Deploy:**
+```bash
+./deploy-mcs-e2e.sh  # Deploy MCS + Base infrastructure + Run tests
+```
+
+📚 **Documentation:**
+- [USAGE.md](USAGE.md) - Two-command quick start
+- [README-MCS.md](README-MCS.md) - Complete MCS feature documentation
+- [QUICKSTART.md](QUICKSTART.md) - Detailed deployment guide
+- [MCS_DATAPATH.md](MCS_DATAPATH.md) - Complete 12-step packet flow
+- [MCS_PER_CLUSTER_CLUSTERSETIP_SUCCESS.md](MCS_PER_CLUSTER_CLUSTERSETIP_SUCCESS.md) - Implementation verification
+
+---
+
+### 2. BGP EVPN L3VNI for UDN Connectivity
 
 **IMPORTANT:** EVPN L3VNI is currently **NOT supported** via the FRRConfiguration Custom Resource (CR) in frr-k8s. This PoC implements a working workaround using manual FRR configuration via vtysh.
 
-This workaround enables:
+This enables:
 
 - Cross-cluster route learning via BGP EVPN Type-5 routes (not traditional BGP IPv4)
 - Inter-cluster datapath via single gateway node per cluster
@@ -63,17 +110,47 @@ Routes are exchanged via EVPN Type-5, enabling multi-tenant isolation with VXLAN
 
 ## Installation
 
+### Option 1: MCS + Base Infrastructure (Recommended)
+
+Deploy everything including Multi-Cluster Services:
+
 ```bash
 # 1. Clone this repository
-git clone <this-repo-url>
+git clone https://github.com/yboaron/ovn-bgp-mcn-udn-poc.git
 cd ovn-bgp-mcn-udn-poc
 
-# 2. Set OVN-Kubernetes path
+# 2. Set OVN-Kubernetes path (optional - has default)
 cp config.env.sample config.env
-# Edit config.env and set: export OVNK_REPO_PATH="/path/to/ovn-kubernetes"
+# Edit config.env if needed: export OVNK_REPO_PATH="/path/to/ovn-kubernetes"
+
+# 3. Deploy everything + run all tests
+./deploy-mcs-e2e.sh
+```
+
+This deploys:
+- Kind clusters (West + East)
+- BGP/EVPN L3VNI infrastructure
+- MCS broker and member clusters
+- Test service with E2E connectivity verification
+- Enhanced datapath visualization
+
+**Cleanup:**
+```bash
+./cleanup-all.sh
+```
+
+---
+
+### Option 2: Base Infrastructure Only
+
+Deploy just the BGP/EVPN L3VNI infrastructure without MCS:
+
+```bash
+# Set OVN-Kubernetes path
+cp config.env.sample config.env
 source config.env
 
-# 3. Deploy everything
+# Deploy base infrastructure only
 ./deploy-all.sh
 ```
 
@@ -83,7 +160,28 @@ This creates both Kind clusters, installs frr-k8s, creates UDNs, configures BGP/
 
 ## Verification & Testing
 
-The `deploy-all.sh` script automatically runs all tests. To manually re-run tests:
+### MCS Testing
+
+The `deploy-mcs-e2e.sh` script automatically runs all tests. To manually re-run:
+
+```bash
+source cluster-info.env
+
+# Test MCS cross-cluster connectivity with datapath visualization
+./scripts/test-mcs-connectivity.sh
+
+# Check ServiceImport in East cluster
+KUBECONFIG=kubeconfig-east kubectl get serviceimports,svc,endpointslices -n blue
+
+# Test connectivity
+KUBECONFIG=kubeconfig-east kubectl exec -n blue test-blue -- wget -O- http://test-service/
+```
+
+---
+
+### Base Infrastructure Testing
+
+The `deploy-all.sh` script automatically runs all tests. To manually re-run:
 
 ```bash
 source cluster-info.env
@@ -135,7 +233,46 @@ Both approaches achieve the same EVPN L3VNI functionality. The main branch uses 
 
 ---
 
-## Cleanup
+---
 
-Remove all resources: `./cleanup-all.sh`
+## 📁 Repository Contents
+
+### Deployment Scripts
+- **`deploy-mcs-e2e.sh`** - One-command deployment: MCS + Base infrastructure + Tests ⭐
+- **`deploy-all.sh`** - Base infrastructure only (BGP/EVPN L3VNI)
+- **`cleanup-all.sh`** - Remove everything (Kind clusters, kubeconfigs, files)
+
+### MCS Scripts
+- **`scripts/7-setup-mcs-broker.sh`** - Configure MCS broker
+- **`scripts/8-setup-mcs-members.sh`** - Configure MCS member clusters
+- **`scripts/test-mcs-blue-e2e.sh`** - E2E MCS test
+- **`scripts/test-mcs-connectivity.sh`** - Enhanced connectivity test with datapath visualization
+
+### Documentation
+- **`USAGE.md`** - Two-command quick start guide ⭐
+- **`README-MCS.md`** - Complete MCS documentation
+- **`QUICKSTART.md`** - Detailed deployment guide
+- **`MCS_DATAPATH.md`** - 12-step packet flow explanation
+- **`MCS_PER_CLUSTER_CLUSTERSETIP_SUCCESS.md`** - Implementation verification report
+- **`MCS_BROKER_AGENT_IMPLEMENTATION.md`** - Technical implementation details
+
+---
+
+## 🧹 Cleanup
+
+Remove all Kind clusters, kubeconfigs, and generated files:
+
+```bash
+./cleanup-all.sh
+```
+
+**Time:** ~10 seconds
+
+This deletes:
+- ✅ All Kind clusters (west, east)
+- ✅ Generated kubeconfig files
+- ✅ cluster-info.env
+- ✅ MCS temporary files
+
+You can redeploy anytime with `./deploy-mcs-e2e.sh`
 
