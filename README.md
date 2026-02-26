@@ -103,7 +103,12 @@ Routes are exchanged via EVPN Type-5, enabling multi-tenant isolation with VXLAN
 ## Prerequisites
 
 - Docker, kind, kubectl, git
-- OVN-Kubernetes repo cloned locally: `git clone https://github.com/ovn-org/ovn-kubernetes`
+- **OVN-Kubernetes with MCS changes**: Clone the fork with MCS implementation:
+  ```bash
+  git clone https://github.com/yboaron/ovn-kubernetes.git
+  cd ovn-kubernetes
+  git checkout mcs-broker-agent-poc
+  ```
 - 8GB+ RAM, Docker with 4+ CPUs and 6GB+ memory
 
 ---
